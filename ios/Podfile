@@ -7,7 +7,8 @@ require Pod::Executable.execute_command('node', ['-p',
   )', __dir__]).strip
 
 # GoogleMLKit/BarcodeScanning 8.x requires iOS 15.5+
-platform :ios, '15.5'
+ios_deployment_target = '15.5'
+platform :ios, ios_deployment_target
 prepare_react_native_project!
 
 linkage = ENV['USE_FRAMEWORKS']
@@ -51,5 +52,17 @@ target 'Strata' do
       :mac_catalyst_enabled => false,
     # :ccache_enabled => true
     )
+
+    # React Native updates pod libraries but skips their resource bundles.
+    installer.pods_project.native_targets.each do |target|
+      next unless target.symbol_type == :bundle
+
+      target.build_configurations.each do |configuration|
+        current = configuration.build_settings['IPHONEOS_DEPLOYMENT_TARGET']
+        if current && Gem::Version.new(current) < Gem::Version.new(ios_deployment_target)
+          configuration.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = ios_deployment_target
+        end
+      end
+    end
   end
 end
