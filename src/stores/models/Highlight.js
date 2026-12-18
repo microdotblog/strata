@@ -1,4 +1,4 @@
-import { types, getParent, flow } from 'mobx-state-tree';
+import { isAlive, types, getParent, flow } from 'mobx-state-tree';
 import { URL } from 'react-native-url-polyfill';
 import MicroBlogApi, { DELETE_ERROR } from '../../api/MicroBlogApi';
 
@@ -13,6 +13,7 @@ const Highlight = types.model('Highlight', {
   
   delete: flow(function*() {
     const data = yield MicroBlogApi.delete_highlight(self.id)
+    if (!isAlive(self)) return;
     if(data !== DELETE_ERROR){
       const parentNode = getParent(self, 2)
       parentNode?.destroy_highlight(self)

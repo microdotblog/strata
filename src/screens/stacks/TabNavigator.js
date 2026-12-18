@@ -167,7 +167,7 @@ export default class TabNavigator extends React.Component {
   }
 
   render() {
-    if (Auth.is_hydrating) {
+    if (App.is_hydrating) {
       return <LoadingScreen />;
     }
     if (!Auth.is_logged_in()) {

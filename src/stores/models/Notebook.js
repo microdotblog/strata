@@ -1,4 +1,4 @@
-import { types, flow, destroy } from 'mobx-state-tree';
+import { isAlive, types, flow, destroy } from 'mobx-state-tree';
 import Note from './Note';
 import Tokens from './../Tokens';
 import MicroBlogApi, { API_ERROR, POST_ERROR } from '../../api/MicroBlogApi';
@@ -58,6 +58,7 @@ const Notebook = types.model('Notebook', {
     fetch_notes: flow(function*(note_id_to_update = false) {
       console.log("Notebook:fetch_notes", self.id)
       const data = yield MicroBlogApi.fetch_notes(self.id, self.token())
+      if (!isAlive(self)) return;
       console.log("Notebook:fetch_notes", data?.items?.length)
       if (data !== API_ERROR && Array.isArray(data.items)) {
         self.notes = data.items.map(note => ({
@@ -76,6 +77,7 @@ const Notebook = types.model('Notebook', {
       self.is_loading_search = true
       try {
         const data = yield MicroBlogApi.fetch_all_notes_for_notebook(self.id, 100, self.token())
+        if (!isAlive(self)) return;
         if (data !== API_ERROR && Array.isArray(data.items)) {
           self.notes = data.items.map(note => ({
             username: self.username,
@@ -90,6 +92,7 @@ const Notebook = types.model('Notebook', {
               const note = self.notes[i]
               try {
                 yield note.unlock()
+                if (!isAlive(self)) return;
               }
               catch (error) {
                 rejected_count++
@@ -109,8 +112,7 @@ const Notebook = types.model('Notebook', {
         }
       }
       finally {
-        self.is_loading_search = false
-        console.log("Notebook:fetch_all_notes:done", self.id, "duration_ms", Date.now() - fetch_start, "search_query", App.search_query)
+        if (isAlive(self)) self.is_loading_search = false;
       }
     }),
 
@@ -119,6 +121,7 @@ const Notebook = types.model('Notebook', {
       self.is_setting_notebook_name = true
       if (self.can_save_rename()) {
         const data = yield MicroBlogApi.create_or_rename_notebook(self.temp_notebook_name, self.id)
+        if (!isAlive(self)) return;
         if (data != POST_ERROR && data.name) {
           self.title = data.name
         }
@@ -163,6 +166,7 @@ const Notebook = types.model('Notebook', {
       if(note){
         try {
           yield note.unlock()
+          if (!isAlive(self)) return;
         }
         catch(error){
           console.log('Notebook:update_note_by_id unlock_failed', id, error)

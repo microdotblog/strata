@@ -8,10 +8,12 @@ import NotesList from '../../components/notes/notes_list';
 export default class NotesScreen extends React.Component {
 
   componentDidMount = async () => {
-    if (Auth.selected_user != null) {
-      await Auth.selected_user.hydrate()
-      await Auth.selected_user.check_for_exisence_of_secret_token()
-    }
+    const user = Auth.selected_user;
+    if (!user) return;
+    await user.hydrate();
+    if (user !== Auth.selected_user) return;
+    await user.check_for_exisence_of_secret_token();
+    if (user === Auth.selected_user) Auth.restore_draft();
   }
 
   render() {

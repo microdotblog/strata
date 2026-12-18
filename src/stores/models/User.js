@@ -1,4 +1,5 @@
-import { types, flow, destroy } from 'mobx-state-tree';
+import {types, flow, destroy, getRoot, isAlive} from 'mobx-state-tree';
+import {verifySession} from '../../api/session';
 import Tokens from './../Tokens';
 import Notebook from './Notebook';
 import App from './../App';
@@ -8,7 +9,10 @@ import { SheetManager } from 'react-native-actions-sheet';
 import { Bookmark } from './Bookmark';
 import Highlight from './Highlight';
 import Posting from './Posting';
-const { MBNotesCloudModule } = NativeModules;
+
+function isCurrent(user) {
+  return isAlive(user) && getRoot(user).selected_user === user;
+}
 
 const User = types.model('User', {
   username: types.identifier,
@@ -37,9 +41,10 @@ const User = types.model('User', {
       self.is_saving_new_notebook = false
       self.is_syncing_with_icloud = false
       if (self.token()) {
-        yield self.fetch_notebooks()
-        // Let's also check if their account premium status changed.
-        self.check_for_update_account_status()
+        yield self.check_for_update_account_status();
+        if (!isCurrent(self)) return;
+        yield self.fetch_notebooks();
+        if (!isCurrent(self)) return;
         self.fetch_highlights()
         self.fetch_bookmarks()
         self.fetch_tags()
@@ -54,68 +59,62 @@ const User = types.model('User', {
 
     }),
 
-    check_for_update_account_status: flow(function*() {
-      console.log("User:check_for_update_account_status", self.username)
-      const status = yield MicroBlogApi.login_with_token(self.token())
-      if (status !== LOGIN_ERROR && status !== LOGIN_TOKEN_INVALID) {
-        self.is_premium = status.is_premium
-        self.plan = status.plan
-        if (!self.can_use_notes()) {
-          App.check_current_user_can_use_notes()
+    check_for_update_account_status: flow(function* () {
+      const token = self.token();
+      if (!token || !isCurrent(self)) return;
+      const auth = getRoot(self);
+      const status = yield verifySession(token, async () => {
+        const data = await MicroBlogApi.login_with_token(token);
+        if (!isAlive(self) || self.token() !== token) return LOGIN_ERROR;
+        if (data === LOGIN_TOKEN_INVALID) {
+          await auth.expire_session(token);
+        } else if (data?.username === self.username && data.token && data.token !== token) {
+          await Tokens.add_new_token(self.username, data.token);
         }
+        return data;
+      });
+      if (isCurrent(self) && status?.username === self.username && self.token() === status.token) {
+        self.is_premium = status.is_premium;
+        self.plan = status.plan;
+        if (!self.can_use_notes()) App.check_current_user_can_use_notes();
       }
     }),
 
-    check_for_exisence_of_secret_token: flow(function*() {
-      console.log("User:check_for_exisence_of_secret_token", !!self.secret_token())
-      // Let's check we can first use the feature
-      if (!self.can_use_notes()) {
-        // We already launch this sheet anyway, so we don't need to do it again.
-        return
+    check_for_exisence_of_secret_token: flow(function* () {
+      if (!isCurrent(self) || !self.can_use_notes() || self.secret_token()) return;
+      let key;
+      if (Platform.OS === 'ios') {
+        self.is_syncing_with_icloud = true;
+        try {
+          key = yield NativeModules.MBNotesCloudModule.getNotesKey();
+        } catch (error) {
+          // Fall back to manual key entry when iCloud is unavailable.
+        } finally {
+          if (isAlive(self)) self.is_syncing_with_icloud = false;
+        }
       }
-      if (!self.secret_token()) {
-        if (Platform.OS === "ios") {
-          self.is_syncing_with_icloud = true
-          const cloud_key = yield MBNotesCloudModule.getNotesKey()
-          if (!cloud_key) {
-            setTimeout(() => {
-              App.open_sheet("secret-key-prompt-sheet");
-            }, 500)
-            
-            if (self.is_appletest()) {
-              // special case for Apple, download centralized key
-              MicroBlogApi.get_centralized_key(self.username).then(apple_key => {
-                Tokens.set_temp_secret_token(apple_key).then(() => {
-                  Tokens.add_new_secret_token(self.username)
-                });
-              });
-            }
+      if (!isCurrent(self) || self.secret_token()) return;
+      if (!key && self.is_appletest()) {
+        key = yield MicroBlogApi.get_centralized_key(self.username);
+      }
+      if (!isCurrent(self) || self.secret_token()) return;
+      if (key) {
+        Tokens.add_new_secret_token(self.username, key);
+      } else {
+        const prompt = () => {
+          if (isCurrent(self) && !self.secret_token()) {
+            App.open_sheet('secret-key-prompt-sheet');
           }
-          else {
-            Tokens.set_temp_secret_token(cloud_key).then(() => {
-              Tokens.add_new_secret_token(self.username)
-            })
-          }
-          self.is_syncing_with_icloud = false
-        }
-        else {
-          App.open_sheet("secret-key-prompt-sheet")
-          if (self.is_appletest()) {
-            // special case for Google review, download centralized key
-            MicroBlogApi.get_centralized_key(self.username).then(apple_key => {
-              Tokens.set_temp_secret_token(apple_key).then(() => {
-                Tokens.add_new_secret_token(self.username)
-              });
-            });
-          }
-        }
-
+        };
+        if (Platform.OS === 'ios') setTimeout(prompt, 500);
+        else prompt();
       }
     }),
 
     fetch_notebooks: flow(function*() {
       console.log("User:fetch_notebooks")
       const data = yield MicroBlogApi.fetch_notebooks()
+      if (!isCurrent(self)) return;
       console.log("User:fetch_notebooks:data", data)
       if (data !== API_ERROR && data.items != null) {
         console.log("User:fetch_notebooks:items", data.items.length)
@@ -140,7 +139,7 @@ const User = types.model('User', {
           !data.items.some(item => item.id === notebook.id)
         )
 
-        if (notebooks_to_delete.some(notebook => notebook.id === self.selected_notebook.id)) {
+        if (notebooks_to_delete.some(notebook => notebook.id === self.selected_notebook?.id)) {
           const new_selected = self.notebooks.find(notebook =>
             !notebooks_to_delete.includes(notebook)
           )
@@ -203,6 +202,7 @@ const User = types.model('User', {
         }
         // OK, now let's go and delete that notebook
         const data = yield MicroBlogApi.delete_notebook(notebook.id)
+        if (!isCurrent(self)) return;
         if (data !== DELETE_ERROR) {
           destroy(notebook)
           self.fetch_notebooks()
@@ -217,6 +217,7 @@ const User = types.model('User', {
       console.log("User:create_notebook", name)
       self.is_saving_new_notebook = true
       const data = yield MicroBlogApi.create_or_rename_notebook(name)
+      if (!isCurrent(self)) return;
       if (data != POST_ERROR) {
         const notebook_object = {
           id: data.id,
@@ -278,6 +279,7 @@ const User = types.model('User', {
       console.log("User:fetch_bookmarks")
       App.set_is_loading_bookmarks(true)
       const bookmarks = yield MicroBlogApi.get_bookmarks()
+      if (!isCurrent(self)) return;
       if(bookmarks !== API_ERROR && bookmarks.items){
         self.bookmarks = bookmarks.items
         self.last_bookmark_fetch = new Date
@@ -290,6 +292,7 @@ const User = types.model('User', {
       console.log("User:fetch_bookmarks_with_selected_tag", self.selected_tag)
       App.set_is_loading_bookmarks(true)
       const bookmarks = yield MicroBlogApi.get_bookmarks(null, self.selected_tag)
+      if (!isCurrent(self)) return;
       if(bookmarks !== API_ERROR && bookmarks.items){
         self.bookmarks = bookmarks.items
         self.last_bookmark_fetch = new Date
@@ -310,6 +313,7 @@ const User = types.model('User', {
       if(self.bookmarks.length > 0){
         console.log("User:fetch_more_bookmarks:before_id", self.bookmarks[self.bookmarks.length - 1]?.id)
         const bookmarks = yield MicroBlogApi.get_bookmarks(self.bookmarks[self.bookmarks.length - 1].id)
+        if (!isCurrent(self)) return;
         console.log("User:fetch_more_bookmarks:count", bookmarks?.items?.length)
         if(bookmarks !== API_ERROR && bookmarks.items){
           bookmarks.items.map(bookmark => {
@@ -328,6 +332,7 @@ const User = types.model('User', {
       console.log("User:fetch_highlights")
       App.set_is_loading_highlights(true)
       const highlights = yield MicroBlogApi.get_highlights()
+      if (!isCurrent(self)) return;
       if(highlights !== API_ERROR && highlights.items){
         self.highlights = highlights.items
       }
@@ -345,11 +350,13 @@ const User = types.model('User', {
       console.log("User:fetch_tags")
       App.set_is_loading_highlights(true)
       const tags = yield MicroBlogApi.get_tags()
-      if(tags !== API_ERROR && tags){
+      if (!isCurrent(self)) return;
+      if (Array.isArray(tags)) {
         self.tags = tags
       }
       const recent_tags = yield MicroBlogApi.get_tags(true, 5)
-      if(recent_tags !== API_ERROR && recent_tags){
+      if (!isCurrent(self)) return;
+      if (Array.isArray(recent_tags)) {
         self.recent_tags = recent_tags
       }
       App.set_is_loading_highlights(false)

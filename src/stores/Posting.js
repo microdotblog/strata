@@ -1,4 +1,4 @@
-import { types, flow } from 'mobx-state-tree';
+import {types, flow, applySnapshot} from 'mobx-state-tree';
 import { Platform, Alert, Linking } from 'react-native'
 import MicroBlogApi, { POST_ERROR } from '../api/MicroBlogApi'
 import Auth from './Auth'
@@ -34,19 +34,18 @@ const Posting = types.model('Posting', {
       self.text_selection_flat = ""
     }),
 
-    reset: flow(function*() {
-      self.note_text = ""
-      self.note_id = null
-      self.is_sending_note = false
-      self.text_selection_flat = ""
-    }),
+    reset() {
+      applySnapshot(self, {});
+    },
 
     set_note_text: flow(function*(value) {
       self.note_text = value;
+      App.set_unsaved_note(true);
     }),
 
     set_note_text_from_typing: flow(function*(value) {
       self.note_text = value;
+      App.set_unsaved_note(true);
     }),
 
     return_encrypted_note_text: flow(function*(text) {
@@ -63,35 +62,34 @@ const Posting = types.model('Posting', {
       }
     }),
 
-    send_note: flow(function*() {
-      console.log("Posting:send_note", self.note_text)
-      App.set_unsaved_note(false);
-      if (!self.is_sending_note && self.note_text !== " " && self.posting_enabled()) {
-        var new_text = self.note_text;
-        if (!self.is_shared) {
-          new_text = yield self.return_encrypted_note_text(self.note_text)
+    send_note: flow(function* () {
+      if (self.is_sending_note || !self.posting_button_enabled()) return;
+      const user = Auth.selected_user;
+      const notebook = user.selected_notebook;
+      self.is_sending_note = true;
+      try {
+        const text = self.is_shared
+          ? self.note_text
+          : yield self.return_encrypted_note_text(self.note_text);
+        if (Auth.selected_user !== user) return;
+        if (text == null) {
+          Alert.alert('Error Saving Note', 'Could not create note. Please try again.');
+          return;
         }
-        if (new_text != null) {
-          self.is_sending_note = true
-          const data = yield MicroBlogApi.post_note(new_text, Auth.selected_user.token(), Auth.selected_user.selected_notebook?.id, self.note_id, !self.is_shared)
-          console.log("Posting:send_note:data", data)
-          if (data !== POST_ERROR) {
-            Auth.selected_user.selected_notebook?.fetch_notes(self.note_id)
-            self.note_text = ""
-            self.note_id = null
-            self.is_sending_note = false
-            App.go_back()
-          }
-          else {
-            const debug_notebook_id = Auth.selected_user.selected_notebook?.id;
-            const debug_token_first = Auth.selected_user.token().substring(0, 2);
-            Alert.alert("Error Saving Note", `Could not save note. Please try again. (Notebook: ${debug_notebook_id} / ${debug_token_first})`);
-          }
-          self.is_sending_note = false
+        const data = yield MicroBlogApi.post_note(
+          text, user.token(), notebook?.id, self.note_id, !self.is_shared,
+        );
+        if (Auth.selected_user !== user) return;
+        if (data === POST_ERROR) {
+          Alert.alert('Error Saving Note', 'Could not save note. Please try again.');
+          return;
         }
-        else {
-          Alert.alert("Error Saving Note", "Could not create note. Please try again.")
-        }
+        notebook?.fetch_notes(self.note_id);
+        self.reset();
+        App.set_unsaved_note(false);
+        App.go_back();
+      } finally {
+        if (Auth.selected_user === user) self.is_sending_note = false;
       }
     }),
 
@@ -150,7 +148,7 @@ const Posting = types.model('Posting', {
 
     posting_enabled() {
       const { selected_user } = Auth
-      return selected_user.token() != null && selected_user.secret_token() != null
+      return selected_user?.token() != null && selected_user.secret_token() != null
     },
 
     posting_button_enabled() {

@@ -1,4 +1,4 @@
-import { types, flow, getParent } from 'mobx-state-tree';
+import { isAlive, types, flow, getParent } from 'mobx-state-tree';
 import App from '../App';
 import Auth from '../Auth';
 import MicroBlogApi, { DELETE_ERROR, API_ERROR } from '../../api/MicroBlogApi';
@@ -62,6 +62,7 @@ export const Bookmark = types.model('Bookmark', {
   delete: flow(function*() {
     console.log("Bookmark::delete", self.id)
     const data = yield MicroBlogApi.delete_bookmark(self.id)
+    if (!isAlive(self)) return;
     if(data !== DELETE_ERROR){
       console.log("Bookmark::deleted")
       const parentNode = getParent(self, 2)
@@ -123,6 +124,7 @@ export const Bookmark = types.model('Bookmark', {
     console.log("Bookmark:update_tags", self.id)
     self.is_updating_tags = true
     const data = yield MicroBlogApi.save_tags_for_bookmark(self.id, self.temporary_tags_for_bookmark.toString())
+    if (!isAlive(self)) return;
     if(data !== API_ERROR){
       self.tags = self.temporary_tags_for_bookmark.toString()
       const parentNode = getParent(self, 2)

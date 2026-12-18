@@ -11,6 +11,8 @@ import { Alert, Platform } from 'react-native';
 import Auth from './Auth';
 import { SheetManager } from "react-native-actions-sheet";
 
+let loginAttempt = 0;
+
 const Login = types.model('Login', {
   input_value: types.optional(types.string, ""),
   is_loading: types.optional(types.boolean, false),
@@ -51,6 +53,7 @@ const Login = types.model('Login', {
       if (self.is_loading || (!code && !self.can_submit())) {
         return;
       }
+      const attempt = ++loginAttempt;
       self.is_loading = true;
       self.message = null;
       self.reset_errors();
@@ -61,14 +64,20 @@ const Login = types.model('Login', {
           yield self.login_with_email();
         }
       } catch (error) {
-        Alert.alert('Unable to sign in', 'Please try again.');
+        if (attempt === loginAttempt) {
+          Alert.alert('Unable to sign in', 'Please try again.');
+        }
       } finally {
-        self.is_loading = false;
+        if (attempt === loginAttempt) {
+          self.is_loading = false;
+        }
       }
     }),
 
     login_with_email: flow(function*() {
-      const login = yield MicroBlogApi.login_with_email(self.input_value)
+      const attempt = loginAttempt;
+      const login = yield MicroBlogApi.login_with_email(self.input_value);
+      if (attempt !== loginAttempt) return;
       console.log("LOGIN:trigger_login:email_login:login", login)
       if (login === LOGIN_SUCCESS) {
         console.log("LOGIN:trigger_login:email_login:SUCCESS")
@@ -88,10 +97,13 @@ const Login = types.model('Login', {
     }),
 
     login_with_token: flow(function* (code = null) {
+      const attempt = loginAttempt;
       const login = yield MicroBlogApi.login_with_token(code || self.input_value);
+      if (attempt !== loginAttempt) return;
       if (login !== LOGIN_ERROR && login !== LOGIN_TOKEN_INVALID) {
         console.log("LOGIN:trigger_login:login_with_token:login:SUCCESS")
-        const result = yield Auth.handle_new_login(login)
+        const result = yield Auth.handle_new_login(login);
+        if (attempt !== loginAttempt) return;
         if (result) {
           // THIS IS ALWAYS TRUE FOR NOW 😇
           // TODO: Nothing?
@@ -124,7 +136,7 @@ const Login = types.model('Login', {
     }),
 
     reset: flow(function*() {
-      console.log("LOGIN:reset_model")
+      loginAttempt++;
       applySnapshot(self, {})
     }),
 

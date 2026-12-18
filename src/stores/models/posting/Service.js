@@ -1,4 +1,4 @@
-import { types, flow } from 'mobx-state-tree'
+import { isAlive, types, flow } from 'mobx-state-tree'
 import Tokens from './../../Tokens'
 import MicroPubApi, { DELETE_ERROR, FETCH_ERROR } from './../../../api/MicroPubApi'
 import Config from './Config'
@@ -23,8 +23,9 @@ const Service = types.model('Service', {
     if(self.credentials()?.token == null){ return }
     if(self.is_microblog || self.type === "micropub"){
       const config = yield MicroPubApi.get_config(self.service_object())
+      if (!isAlive(self)) return;
       console.log("Service:hydrate:micropub:config", config)
-      if(config){
+      if (config && config !== FETCH_ERROR) {
         // We need to check if config.destination exists, and if not, we need to create it.
         if(config.destination == null){
           config.destination = [
@@ -65,8 +66,9 @@ const Service = types.model('Service', {
         // as we download them on demand when opening the new post screen.
         console.log("Endpoint:check_for_categories", destination.uid)
         const data = await MicroPubApi.get_categories(self.service_object(), destination.uid)
+        if (!isAlive(self)) return;
         console.log("Endpoint:check_for_categories:categories", data)
-        if(data?.categories != null){
+        if (isAlive(destination) && data?.categories != null) {
           destination.set_categories(data.categories)
         }
       })
@@ -89,6 +91,7 @@ const Service = types.model('Service', {
       self.is_loading_posts = true
       console.log("Endpoint:check_for_posts_for_destination", destination.uid)
       const data = yield MicroPubApi.get_posts(self.service_object(), destination.uid)
+      if (!isAlive(self)) return;
       console.log("Endpoint:check_for_posts_for_destination:posts", data?.items?.length)
       if(data?.items != null){
         destination.set_posts(data.items)
@@ -144,6 +147,7 @@ const Service = types.model('Service', {
   delete_post: flow(function* (post) {
     console.log("Destination:delete_post", post)
     const status = yield MicroPubApi.delete_post(self.service_object(), post.url)
+    if (!isAlive(self)) return;
     if(status !== DELETE_ERROR){
       App.show_toast("Post was deleted.")
       self.update_posts_for_active_destination()
@@ -156,6 +160,7 @@ const Service = types.model('Service', {
   delete_page: flow(function* (page) {
     console.log("Destination:delete_page", page)
     const status = yield MicroPubApi.delete_post(self.service_object(), page.url)
+    if (!isAlive(self)) return;
     if(status !== DELETE_ERROR){
       App.show_toast("Page was deleted.")
       self.update_pages_for_active_destination()
@@ -168,6 +173,7 @@ const Service = types.model('Service', {
   publish_draft: flow(function* (post) {
     console.log("Destination:publish_draft", post)
     const status = yield MicroPubApi.publish_draft(self.service_object(), post.content, post.url, post.name)
+    if (!isAlive(self)) return;
     if(status !== DELETE_ERROR){
       App.show_toast("Post was published.")
       self.update_posts_for_active_destination()
@@ -182,8 +188,9 @@ const Service = types.model('Service', {
       self.config.destination.forEach(async (dest) => {
         console.log("Service:check_for_syndicate_to_targets")
         const config = await MicroPubApi.get_syndicate_to(self.service_object(), dest.uid)
+        if (!isAlive(self)) return;
         console.log("Service:check_for_syndicate_to_targets:config", config)
-        if(config !== FETCH_ERROR && config["syndicate-to"]?.length > 0){
+        if (isAlive(dest) && config !== FETCH_ERROR && config["syndicate-to"]?.length > 0) {
           console.log("check_for_syndicate_to_targets", config["syndicate-to"])
           dest.set_syndicate_to_targets(config["syndicate-to"])
         }

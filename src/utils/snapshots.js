@@ -1,24 +1,43 @@
-import SFInfo from 'react-native-sensitive-info'
-import { onSnapshot } from 'mobx-state-tree';
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import {Alert} from 'react-native';
+import SFInfo from 'react-native-sensitive-info';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import Tokens from './../stores/Tokens';
-import Auth from './../stores/Auth';
+// Keep writes in order. A slow write from before sign-out must not restore
+// credentials or cached notes after their removal.
+let pending = Promise.resolve();
+let authTimer;
 
-function debounce(func, wait) {
-  let timeout
-  return function(...args) {
-    const context = this
-    clearTimeout(timeout)
-    timeout = setTimeout(() => func.apply(context, args), wait)
-  }
+function enqueue(write) {
+  pending = pending.then(write).catch(() => {
+    Alert.alert(
+      'Unable to save account changes',
+      'Strata could not update the account data on this device. Please try again.',
+    );
+  });
+  return pending;
 }
 
-const debounce_ms = 1500
+function writeAuth(snapshot) {
+  if (!snapshot.users.length && !snapshot.expired_username) {
+    return AsyncStorage.removeItem('Auth');
+  }
+  return AsyncStorage.setItem('Auth', JSON.stringify(snapshot));
+}
 
-onSnapshot(Tokens, snapshot => { SFInfo.setItem('Tokens', JSON.stringify(snapshot), {}), console.log("SNAPSHOT:::TOKENS") });
-onSnapshot(Auth, debounce(
-  snapshot => {
-    AsyncStorage.setItem('Auth', JSON.stringify(snapshot));
-    console.log("SNAPSHOT:::AUTH")
-  }, debounce_ms))
+export function scheduleAuth(snapshot) {
+  clearTimeout(authTimer);
+  authTimer = setTimeout(() => enqueue(() => writeAuth(snapshot)), 1500);
+}
+
+export function saveTokens({tokens}) {
+  return enqueue(() =>
+    tokens.length
+      ? SFInfo.setItem('Tokens', JSON.stringify({tokens}), {})
+      : SFInfo.deleteItem('Tokens', {}),
+  );
+}
+
+export function flushAuth(snapshot) {
+  clearTimeout(authTimer);
+  return enqueue(() => writeAuth(snapshot));
+}

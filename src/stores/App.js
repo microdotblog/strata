@@ -25,7 +25,6 @@ const App = types.model('App', {
   max_characters_allowed: types.optional(types.number, 300)
 })
   .volatile(self => ({
-    navigation_ref: null,
     current_tab_key: null,
     current_raw_tab_key: null,
     current_tab_index: null
@@ -43,12 +42,22 @@ const App = types.model('App', {
       })
     }),
     
-    set_navigation: flow(function* (navigation = null) {
-      if (navigation) {
-        self.navigation_ref = navigation
-      }
-    }),
-    
+    reset_account_state() {
+      self.is_creating_notebook = false;
+      self.temp_notebook_name = '';
+      self.search_open = false;
+      self.search_query = '';
+      self.has_unsaved_note = false;
+      self.is_loading_bookmarks = false;
+      self.is_loading_highlights = false;
+      self.is_loading_tags = false;
+      self.tag_filter_query = null;
+      self.current_tab_key = null;
+      self.current_raw_tab_key = null;
+      self.current_tab_index = null;
+      NAVIGATION = null;
+    },
+
     set_current_tab_key: flow(function* (tab_key) {
       console.log("App:set_current_tab_key", tab_key)
       self.current_raw_tab_key = tab_key
@@ -90,9 +99,12 @@ const App = types.model('App', {
     }),
 
     check_current_user_can_use_notes: flow(function*() {
-      if (Auth.selected_user && !Auth.selected_user.can_use_notes()) {
+      const user = Auth.selected_user;
+      if (user && !user.can_use_notes()) {
         setTimeout(() => {
-          App.open_sheet("menu-sheet")
+          if (Auth.selected_user === user && !user.can_use_notes()) {
+            App.open_sheet('menu-sheet');
+          }
         }, 800)
       }
     }),
@@ -210,7 +222,11 @@ const App = types.model('App', {
           let buttons = [
             {
               text: "Don't Save",
-              onPress: () => NAVIGATION.goBack()
+              onPress: () => {
+                Posting.reset();
+                App.set_unsaved_note(false);
+                NAVIGATION?.goBack();
+              }
             },
             {
               text: "Save",
@@ -353,9 +369,6 @@ const App = types.model('App', {
     },
     theme_background_color_secondary() {
       return self.theme === "dark" ? "#1F2937" : "#fff"
-    },
-    theme_navbar_background_color() {
-      return self.theme === "dark" ? "#212936" : "#fff"
     },
     theme_navigation_icon_color() {
       return self.theme === "dark" ? "#9CA3AF" : "#000"

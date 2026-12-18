@@ -4,6 +4,7 @@ import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { StatusBar } from 'react-native';
 import App from './../stores/App';
+import Auth from '../stores/Auth';
 import TabNavigator from './stacks/TabNavigator';
 import NewNoteModalScreen from './notes/New';
 import EditNoteModalScreen from './notes/Edit';
@@ -47,7 +48,7 @@ export default class MainApp extends React.Component {
             translucent={false}
           />
         )}
-        <SheetProvider>
+        <SheetProvider key={Auth.selected_user ? `@${Auth.selected_user.username}` : 'login'}>
           <NavigationContainer
             theme={{
               dark: App.is_dark_mode(),

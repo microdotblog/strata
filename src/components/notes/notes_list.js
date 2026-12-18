@@ -26,7 +26,7 @@ export default class NotesList extends React.Component {
     // create a reaction that tracks the date_modified field of the first note in the ordered list
     this.reaction_disposer = reaction(
       () => {
-        const notes = Auth.selected_user.selected_notebook.ordered_notes_with_query();
+        const notes = Auth.selected_user?.selected_notebook?.ordered_notes_with_query() ?? [];
         return notes.length > 0 ? notes[0].date_modified : null;
       },
       (note_date) => {

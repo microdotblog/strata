@@ -1,4 +1,4 @@
-import { types, flow } from 'mobx-state-tree';
+import { isAlive, types, flow } from 'mobx-state-tree';
 import Service from './posting/Service';
 import { blog_services } from './../enums/blog_services';
 import { Alert, Platform, Linking } from 'react-native';
@@ -21,7 +21,6 @@ const Posting = types.model('Posting', {
   is_sending_post: types.optional(types.boolean, false),
   text_selection_flat: types.optional(types.string, ""),
   post_url: types.maybeNull(types.string),
-  show_title: types.optional(types.boolean, false),
   post_text: types.optional(types.string, ""),
   post_title: types.maybeNull(types.string),
   post_status: types.optional(types.string, "published"),
@@ -113,6 +112,7 @@ const Posting = types.model('Posting', {
     }
     self.is_sending_post = true
     const post_success = yield MicroPubApi.send_post(self.selected_service.service_object(), self.post_text, self.post_title, self.post_categories, self.post_status, self.post_syndicates.length === self.selected_service.active_destination()?.syndicates?.length ? null : self.post_syndicates)
+    if (!isAlive(self)) return false;
     if(post_success !== POST_ERROR){
       self.post_text = ""
       self.post_title = null
@@ -208,6 +208,7 @@ const Posting = types.model('Posting', {
     console.log("Posting:add_bookmark", url)
     self.is_adding_bookmark = true
     const post_success = yield MicroPubApi.send_entry(self.selected_service.service_object(), url, "bookmark-of")
+    if (!isAlive(self)) return false;
     self.is_adding_bookmark = false
     if (post_success !== POST_ERROR) {
       App.show_toast_message("bookmark_added")

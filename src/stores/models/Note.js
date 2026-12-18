@@ -1,4 +1,4 @@
-import { types, flow, getParent } from 'mobx-state-tree';
+import { isAlive, types, flow, getParent } from 'mobx-state-tree';
 import App from '../App';
 import Posting from '../Posting';
 import Tokens from '../Tokens';
@@ -85,6 +85,7 @@ const Note = types.model('Note', {
       console.log("Note:delete_note", self.id)
       self.is_updating = true
       const data = yield MicroBlogApi.delete_note(self.id)
+      if (!isAlive(self)) return;
       if (data !== DELETE_ERROR) {
         getParent(self, 2)?.remove_note(self)
       }
@@ -98,6 +99,7 @@ const Note = types.model('Note', {
       console.log("Note:share_note", self.id)
       self.is_updating = true
       const data = yield MicroBlogApi.post_note(self.decrypted_text, self.user_token(), getParent(self, 2)?.id, self.id, false, true, null)
+      if (!isAlive(self)) return;
       if (data !== POST_ERROR && data._microblog?.shared_url != null) {
         self.content_text = self.decrypted_text
         self._microblog.shared_url = data._microblog.shared_url
@@ -115,8 +117,10 @@ const Note = types.model('Note', {
       console.log("Note:unshare_note", self.id)
       self.is_updating = true
       const encrypted_text = yield Crypto.return_encrypted_text(self.decrypted_text, self.secret_token())
+      if (!isAlive(self)) return;
       if (encrypted_text) {
         const data = yield MicroBlogApi.post_note(encrypted_text, self.user_token(), getParent(self, 2)?.id, self.id, true, null, true)
+        if (!isAlive(self)) return;
         if (data !== POST_ERROR) {
           self.content_text = encrypted_text
           self._microblog.shared_url = null
@@ -152,6 +156,7 @@ const Note = types.model('Note', {
           }
           else {
             decryptedText = yield CryptoUtils.decrypt(self.content_text, self.secret_token());
+            if (!isAlive(self)) return;
           }
         }
         catch (error) {
