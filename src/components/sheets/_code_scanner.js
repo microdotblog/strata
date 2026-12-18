@@ -1,6 +1,6 @@
 import {View} from 'react-native';
 import {useCameraDevice, useCameraPermission} from 'react-native-vision-camera';
-import {CodeScanner} from 'react-native-vision-camera-barcode-scanner';
+import QRCamera from './_qr_camera';
 
 export default function QRScanner({onCodeScanned}) {
   const device = useCameraDevice('back');
@@ -17,11 +17,10 @@ export default function QRScanner({onCodeScanned}) {
           borderRadius: 8,
           overflow: 'hidden',
         }}>
-        <CodeScanner
-          isActive={true}
+        <QRCamera
+          device={device}
           style={{flex: 1, borderRadius: 8}}
-          barcodeFormats={['qr-code']}
-          onBarcodeScanned={onCodeScanned}
+          onCodeScanned={onCodeScanned}
         />
       </View>
     );
