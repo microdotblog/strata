@@ -1,5 +1,11 @@
 import { flow, types, applySnapshot } from 'mobx-state-tree';
-import MicroBlogApi, { LOGIN_SUCCESS, LOGIN_ERROR, LOGIN_INCORRECT, LOGIN_TOKEN_INVALID } from './../api/MicroBlogApi';
+import MicroBlogApi, {
+  LOGIN_SUCCESS,
+  LOGIN_ERROR,
+  LOGIN_INCORRECT,
+  LOGIN_TOKEN_INVALID,
+  REDIRECT_URL,
+} from '../api/MicroBlogApi';
 import StringChecker from './../utils/string_checker';
 import { Alert, Platform } from 'react-native';
 import Auth from './Auth';
@@ -22,38 +28,43 @@ const Login = types.model('Login', {
       }
     }),
 
-    trigger_login_from_url: flow(function*(url) {
-      console.log("LOGIN:trigger_login_from_url", url)
-      const token = url.split('/signin/')[1]
-      if (token) {
-        console.log("LOGIN:trigger_login_from_url:token", token)
-        self.did_trigger_login_from_url = true
-        self.input_value = token
-        self.trigger_login()
+    trigger_login_from_url: flow(function* (url) {
+      if (!self.isSignInUrl(url) || self.is_loading) {
+        return;
       }
+      if (self.message) {
+        SheetManager.hide('login-message-sheet');
+        self.message = null;
+      }
+
+      // Email links use one-time codes. Keep them out of the email field.
+      const code = url.slice(REDIRECT_URL.length);
+      if (!/^(?:[A-F0-9]{32}|[A-F0-9]{20})$/.test(code)) {
+        Alert.alert('Invalid sign-in link', 'Please request a new email.');
+        return;
+      }
+      self.did_trigger_login_from_url = true;
+      yield self.trigger_login(code);
     }),
 
-    trigger_login: flow(function*() {
-      console.log("LOGIN:trigger_login", self)
-      self.is_loading = true
-      self.message = null
-
-      if (self.show_error) {
-        self.reset_errors()
+    trigger_login: flow(function* (code = null) {
+      if (self.is_loading || (!code && !self.can_submit())) {
+        return;
       }
-
-      if (self.can_submit()) {
-        if (self.is_valid_email_address()) {
-          console.log("LOGIN:trigger_login:email_login")
-          yield self.login_with_email()
+      self.is_loading = true;
+      self.message = null;
+      self.reset_errors();
+      try {
+        if (code || self.is_valid_token()) {
+          yield self.login_with_token(code);
+        } else {
+          yield self.login_with_email();
         }
-        else if (self.is_valid_token()) {
-          console.log("LOGIN:trigger_login:token_login")
-          yield self.login_with_token()
-        }
+      } catch (error) {
+        Alert.alert('Unable to sign in', 'Please try again.');
+      } finally {
+        self.is_loading = false;
       }
-      self.is_loading = false
-
     }),
 
     login_with_email: flow(function*() {
@@ -76,9 +87,8 @@ const Login = types.model('Login', {
       }
     }),
 
-    login_with_token: flow(function*() {
-      const login = yield MicroBlogApi.login_with_token(self.input_value)
-      console.log("LOGIN:trigger_login:login_with_token:login", login)
+    login_with_token: flow(function* (code = null) {
+      const login = yield MicroBlogApi.login_with_token(code || self.input_value);
       if (login !== LOGIN_ERROR && login !== LOGIN_TOKEN_INVALID) {
         console.log("LOGIN:trigger_login:login_with_token:login:SUCCESS")
         const result = yield Auth.handle_new_login(login)
@@ -94,9 +104,11 @@ const Login = types.model('Login', {
         }
       }
       else if (login === LOGIN_TOKEN_INVALID) {
-        self.show_error = true
-        self.error_message = "Your sign in details were incorrect. Please double check and try again."
-        Alert.alert("Invalid token", self.error_message)
+        self.show_error = true;
+        self.error_message = code
+          ? 'This link is invalid or expired. Please request a new email.'
+          : 'Please check your app token and try again.';
+        Alert.alert(code ? 'Invalid sign-in link' : 'Invalid token', self.error_message);
       }
       else {
         self.show_error = true
@@ -119,6 +131,10 @@ const Login = types.model('Login', {
   }))
   .views(self => ({
 
+    isSignInUrl(url) {
+      return typeof url === 'string' && url.startsWith(REDIRECT_URL);
+    },
+
     is_valid_email_address() {
       return StringChecker._validate_email(self.input_value)
     },
@@ -132,7 +148,7 @@ const Login = types.model('Login', {
     },
 
     can_submit() {
-      return this.credentials_seem_valid() && self.input_value !== "" && self.input_value.length > 0
+      return !self.is_loading && this.credentials_seem_valid();
     }
 
   }))

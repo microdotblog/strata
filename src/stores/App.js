@@ -130,8 +130,7 @@ const App = types.model('App', {
     set_up_url_listener: flow(function*() {
       console.log("App:set_up_url_listener")
       Linking.addEventListener('url', (event) => {
-        console.log("App:set_up_url_listener:event", event)
-        if (event?.url && event?.url.indexOf('/signin/') > -1) {
+        if (Login.isSignInUrl(event?.url)) {
           Login.trigger_login_from_url(event.url)
         }
         else if (event?.url && event?.url.indexOf('/qrcode/') > -1) {
@@ -148,8 +147,7 @@ const App = types.model('App', {
         }
       })
       Linking.getInitialURL().then((value) => {
-        console.log("App:set_up_url_listener:getInitialURL", value)
-        if (value?.indexOf('/signin/') > -1) {
+        if (Login.isSignInUrl(value)) {
           Login.trigger_login_from_url(value)
         }
         else if (value?.indexOf('/qrcode/') > -1) {
