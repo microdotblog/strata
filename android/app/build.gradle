@@ -87,7 +87,7 @@ android {
         applicationId "blog.micro.strata"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 19
+        versionCode 20
         versionName "1.4.1"
     }
     signingConfigs {
@@ -97,21 +97,49 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        release {
+            def keystore = System.getenv('ANDROID_KEYSTORE_FILE')
+            if (keystore) {
+                storeFile file(keystore)
+            }
+            storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+            keyAlias System.getenv('ANDROID_KEY_ALIAS')
+            keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+        }
     }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.release
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
         }
     }
     packagingOptions {
         pickFirst '**/libcrypto.so'
+    }
+}
+
+// Gradle skips signing validation entirely for incomplete configurations.
+// Android Studio's signed bundle wizard supplies its own signing settings.
+def missingSigningSettings = [
+    'ANDROID_KEYSTORE_FILE',
+    'ANDROID_KEYSTORE_PASSWORD',
+    'ANDROID_KEY_ALIAS',
+    'ANDROID_KEY_PASSWORD',
+].findAll { !System.getenv(it)?.trim() }
+
+def studioSigning = ['store.file', 'store.password', 'key.alias', 'key.password'].every {
+    providers.gradleProperty("android.injected.signing.$it").orNull?.trim()
+}
+
+if (missingSigningSettings && !studioSigning) {
+    tasks.matching { it.name == 'preReleaseBuild' }.configureEach {
+        doFirst {
+            throw new GradleException("Missing Android release signing settings: ${missingSigningSettings.join(', ')}")
+        }
     }
 }
 

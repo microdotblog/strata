@@ -37,18 +37,34 @@ jobs:
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006"
 
       - name: Decode Android keystore
-        run: echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/release.keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          : "${ANDROID_KEYSTORE_BASE64:?Missing ANDROID_KEYSTORE_BASE64}"
+          umask 077
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
 
       - name: Build Android release bundle
         working-directory: android
         run: ./gradlew :app:bundleRelease --no-daemon
         env:
-          ANDROID_KEYSTORE_FILE: release.keystore
+          ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/release.keystore
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+      - name: Verify Google Play upload certificate
+        shell: bash
+        run: |
+          bundle=android/app/build/outputs/bundle/release/app-release.aab
+          # SHA-256 of Strata's upload certificate, also used for version 1.4.
+          expected='8B:5F:2F:59:66:84:9B:F4:79:1E:D5:5B:CD:E2:19:6C:E9:CC:2D:D3:A1:F0:3F:78:65:93:B4:4C:9E:32:A3:AB'
+          actual=$(keytool -J-Duser.language=en -printcert -jarfile "$bundle" | awk '$1 == "SHA256:" {print $2}')
+          echo "Bundle signer SHA-256: ${actual:-none}"
+          if [[ "$actual" != "$expected" ]]; then
+            echo "::error::The bundle must be signed with Strata's Google Play upload certificate ($expected)."
+            exit 1
+          fi
 
       - name: Upload Android App Bundle
         uses: actions/upload-artifact@v4
